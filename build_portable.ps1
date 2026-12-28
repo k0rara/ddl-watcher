@@ -15,7 +15,17 @@ Set-Location $PSScriptRoot
     --hidden-import pystray._win32 `
     run_app.py
 
-Copy-Item -Path "README.md", "LICENSE" -Destination "dist\DDLWatcher\" -Force
+$extraFiles = @(
+    "README.md",
+    "LICENSE",
+    "enable_autostart.bat",
+    "disable_autostart.bat",
+    "Dockerfile",
+    "docker-compose.yml",
+    "deploy_server.sh",
+    "requirements-server.txt"
+)
+Copy-Item -Path $extraFiles -Destination "dist\DDLWatcher\" -Force
 
 if (Test-Path "dist\DDLWatcher\data") {
     Remove-Item -Path "dist\DDLWatcher\data" -Recurse -Force
