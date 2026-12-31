@@ -5,7 +5,7 @@
 > 还在每天反复切换中国大学MOOC、雨课堂、超星学习通，生怕漏掉某次随堂测验或互评截止吗？
 
 **课程 DDL 提醒助手 (DDL Watcher)** 是一款专为大学生打造的轻量级网课截止日期自动巡检与多通道提醒工具。无需手动录入任何作业，扫码登录一次即可自动追踪全平台待办任务，在截止前（默认提前 `24 小时 / 6 小时 / 1 小时`）通过你偏好的方式精准推送提醒，并支持一键直达作答/提交页面。
-![Uploading fe933410-a029-4f00-b2f0-465eda3a2446(20261231-17.png…]()
+<img width="1219" height="667" alt="fe933410-a029-4f00-b2f0-465eda3a2446(20261231-17" src="https://github.com/user-attachments/assets/3d1e9e14-25e6-40a9-8af8-86b71ff2a2d2" />
 <img width="1147" height="1376" alt="IMG_9677(20261231-170729)" src="https://github.com/user-attachments/assets/ae3ef3e3-3035-4ff7-9134-42a01b81338b" />
 
 ---
@@ -20,12 +20,14 @@
 
 ### 2. 高度丰富的通知方式多样性
 不同同学使用不同手机系统与日常通讯软件，本项目提供 **7 种提醒渠道**，并在网页端采用直观的**标签页式配置面板**，支持每个通道独立开关与一键测试：
-<img width="1219" height="667" alt="fe933410-a029-4f00-b2f0-465eda3a2446(20261231-17" src="https://github.com/user-attachments/assets/dd503991-4501-4222-b6cf-adc583348c43" />
-![Uploading IMG_9677(20261231-170729).PNG…]()
 
 - Windows 10/11 原生桌面右下角通知弹窗
 - QQ 邮箱 / 自定义 SMTP 邮件提醒
+- ![Uploading fe933410-a029-4f00-b2f0-465eda3a2446(20261231-17.png…]()
+- 
 - Server酱（微信推送）
+-![Uploading IMG_9677(20261231-170729).PNG…]()
+-
 - PushPlus 推送加（微信推送）
 - Bark（iOS 原生推送，开源免费无条数限制）
 - 飞书群机器人 Webhook（支持签名校验）
