@@ -47,17 +47,9 @@ class BarkConfig:
 
 
 @dataclass
-class FeishuConfig:
+class WxPusherConfig:
     enabled: bool = False
-    webhook_url: str = ""
-    secret: str = ""
-
-
-@dataclass
-class DingTalkConfig:
-    enabled: bool = False
-    webhook_url: str = ""
-    secret: str = ""
+    spt: str = ""
 
 
 @dataclass
@@ -68,10 +60,9 @@ class AppConfig:
     web_port: int = 18765
     email: EmailConfig = field(default_factory=EmailConfig)
     serverchan: ServerChanConfig = field(default_factory=ServerChanConfig)
+    wxpusher: WxPusherConfig = field(default_factory=WxPusherConfig)
     pushplus: PushPlusConfig = field(default_factory=PushPlusConfig)
     bark: BarkConfig = field(default_factory=BarkConfig)
-    feishu: FeishuConfig = field(default_factory=FeishuConfig)
-    dingtalk: DingTalkConfig = field(default_factory=DingTalkConfig)
 
 
 def load_config() -> AppConfig:
@@ -86,10 +77,9 @@ def load_config() -> AppConfig:
     raw = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     email_raw = raw.get("email", {})
     sc_raw = raw.get("serverchan", {})
+    wxp_raw = raw.get("wxpusher", {})
     pp_raw = raw.get("pushplus", {})
     bark_raw = raw.get("bark", {})
-    fs_raw = raw.get("feishu", {})
-    dt_raw = raw.get("dingtalk", {})
 
     return AppConfig(
         poll_interval_minutes=int(raw.get("poll_interval_minutes", 60)),
@@ -108,6 +98,10 @@ def load_config() -> AppConfig:
             enabled=bool(sc_raw.get("enabled", True)),
             sendkey=str(sc_raw.get("sendkey", "")),
         ),
+        wxpusher=WxPusherConfig(
+            enabled=bool(wxp_raw.get("enabled", False)),
+            spt=str(wxp_raw.get("spt", "")),
+        ),
         pushplus=PushPlusConfig(
             enabled=bool(pp_raw.get("enabled", False)),
             token=str(pp_raw.get("token", "")),
@@ -116,16 +110,6 @@ def load_config() -> AppConfig:
             enabled=bool(bark_raw.get("enabled", False)),
             server_url=str(bark_raw.get("server_url", "https://api.day.app") or "https://api.day.app"),
             device_key=str(bark_raw.get("device_key", "")),
-        ),
-        feishu=FeishuConfig(
-            enabled=bool(fs_raw.get("enabled", False)),
-            webhook_url=str(fs_raw.get("webhook_url", "")),
-            secret=str(fs_raw.get("secret", "")),
-        ),
-        dingtalk=DingTalkConfig(
-            enabled=bool(dt_raw.get("enabled", False)),
-            webhook_url=str(dt_raw.get("webhook_url", "")),
-            secret=str(dt_raw.get("secret", "")),
         ),
     )
 

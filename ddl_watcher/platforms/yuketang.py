@@ -14,6 +14,7 @@ from .base import BasePlatformFetcher, LoginRequiredError
 logger = logging.getLogger(__name__)
 
 YUKETANG_HOME_URL = "https://www.yuketang.cn/v2/web/index"
+YUKETANG_LOGIN_URL = "https://www.yuketang.cn/web"
 
 ACTIVITY_TYPE_MAP: dict[int, TaskType] = {
     2: "courseware",
@@ -70,7 +71,7 @@ class YuketangFetcher(BasePlatformFetcher):
 
     platform = "yuketang"
     display_name = "雨课堂"
-    login_url = YUKETANG_HOME_URL
+    login_url = YUKETANG_LOGIN_URL
 
     def __init__(self) -> None:
         self.discovered_courses: set[str] = set()

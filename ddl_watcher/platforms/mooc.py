@@ -14,6 +14,7 @@ from .base import BasePlatformFetcher, LoginRequiredError
 logger = logging.getLogger(__name__)
 
 MOOC_HOME_URL = "https://www.icourse163.org/home.htm#/home/course"
+MOOC_LOGIN_URL = "https://www.icourse163.org/"
 
 
 def _ms_to_dt(value: Any) -> datetime | None:
@@ -120,7 +121,7 @@ class MoocFetcher(BasePlatformFetcher):
 
     platform = "mooc"
     display_name = "中国大学MOOC"
-    login_url = MOOC_HOME_URL
+    login_url = MOOC_LOGIN_URL
 
     def __init__(self) -> None:
         self.discovered_courses: set[str] = set()

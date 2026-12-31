@@ -15,6 +15,7 @@ from .config import PROFILES_DIR, load_config, save_config
 from .notifier import (
     PLATFORM_NAMES,
     TASK_TYPE_NAMES,
+    is_windows_toast_available,
     notify_all_channels,
     test_single_channel,
 )
@@ -199,14 +200,54 @@ HTML_TEMPLATE = """<!doctype html>
     .cg-list { display: flex; flex-direction: column; gap: 6px; max-height: 180px; overflow-y: auto; }
     .cg-item { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--text); cursor: pointer; }
 
-    /* Browser-style Tabbed Config Card */
+    /* Browser-style Tabbed Config Card (protruding top tabs) */
+    .tabbed-config-wrap {
+      margin-bottom: 18px;
+    }
+    .browser-tab-strip {
+      background: transparent;
+      padding: 0 14px;
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      position: relative;
+      z-index: 2;
+    }
+    .browser-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 9px 16px;
+      background: #e2e6ec;
+      color: var(--tab-inactive-text);
+      border: 1px solid #cbd5e1;
+      border-bottom: none;
+      border-radius: 10px 10px 0 0;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      margin-bottom: -1px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .browser-tab:hover { background: #edf0f4; color: #1e293b; }
+    .browser-tab.active {
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+      padding-bottom: 10px;
+      position: relative;
+      z-index: 3;
+      box-shadow: 0 -2px 6px rgba(15, 23, 42, 0.05);
+    }
     .browser-window {
       border: 1px solid #cbd5e1;
       border-radius: 12px;
       overflow: hidden;
       background: var(--surface);
-      margin-bottom: 18px;
       box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+      position: relative;
+      z-index: 1;
     }
     .global-settings-bar {
       display: flex;
@@ -216,7 +257,7 @@ HTML_TEMPLATE = """<!doctype html>
       justify-content: space-between;
       padding: 14px 20px;
       background: #f8fafc;
-      border-bottom: 1px solid var(--border);
+      border-top: 1px solid var(--border);
     }
     .gs-group { display: flex; align-items: center; gap: 8px; font-size: 13px; }
     .gs-group input[type=number], .gs-group input[type=text] {
@@ -225,36 +266,6 @@ HTML_TEMPLATE = """<!doctype html>
       border: 1px solid #cbd5e1;
       border-radius: 6px;
       font-size: 13px;
-    }
-
-    .browser-tab-strip {
-      background: var(--tab-strip);
-      padding: 8px 10px 0;
-      display: flex;
-      gap: 4px;
-      overflow-x: auto;
-    }
-    .browser-tab {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      padding: 9px 16px;
-      background: var(--tab-inactive);
-      color: var(--tab-inactive-text);
-      border: none;
-      border-radius: 9px 9px 0 0;
-      font-size: 13px;
-      font-weight: 500;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: background 0.15s, color 0.15s;
-    }
-    .browser-tab:hover { background: #e8eaec; color: #1e293b; }
-    .browser-tab.active {
-      background: var(--surface);
-      color: var(--text);
-      font-weight: 600;
-      box-shadow: 0 -1px 3px rgba(15, 23, 42, 0.06);
     }
     .dot {
       width: 7px;
@@ -479,34 +490,20 @@ HTML_TEMPLATE = """<!doctype html>
 
   <!-- 4. 浏览器标签页式：巡检与多通道推送配置 -->
   <form id="configForm" onsubmit="event.preventDefault(); saveConfigOnly();">
-    <div class="browser-window">
-      <div class="global-settings-bar">
-        <div style="display:flex; flex-wrap:wrap; gap:18px; align-items:center;">
-          <strong style="font-size:15px;">推送与巡检配置</strong>
-          <div class="gs-group">
-            <label for="pollInterval">自动巡检间隔(分钟)</label>
-            <input id="pollInterval" type="number" name="poll_interval_minutes" value="{{ cfg.poll_interval_minutes }}" min="5" />
-          </div>
-          <div class="gs-group">
-            <label for="thresholds">提前提醒节点(小时)</label>
-            <input id="thresholds" type="text" name="alert_thresholds_hours" value="{{ cfg.alert_thresholds_hours|join(', ') }}" placeholder="24, 6, 1" />
-          </div>
-          <label class="switch-label" style="font-weight:500; font-size:13px;">
-            <input type="checkbox" name="windows_toast_enabled" {% if cfg.windows_toast_enabled %}checked{% endif %} />
-            <span>Windows 右下角弹窗</span>
-          </label>
-        </div>
-        <div style="display:flex; gap:8px;">
-          <button type="button" class="btn btn-sec btn-sm" onclick="saveAndTest('toast')">测试桌面弹窗</button>
-          <button type="submit" class="btn btn-sm">保存全局设置</button>
-        </div>
-      </div>
-
-      <!-- Browser-style Tab Strip -->
+    <div class="tabbed-config-wrap">
+      <!-- Protruding Browser-style Tab Strip -->
       <div class="browser-tab-strip" role="tablist">
         <button type="button" class="browser-tab active" data-tab="email" onclick="switchTab('email')">
           <span id="dot-email" class="dot {% if cfg.email.enabled and cfg.email.sender_email and cfg.email.auth_code %}on{% endif %}"></span>
           <span>QQ邮箱提醒</span>
+        </button>
+        <button type="button" class="browser-tab" data-tab="bark" onclick="switchTab('bark')">
+          <span id="dot-bark" class="dot {% if cfg.bark.enabled and cfg.bark.device_key %}on{% endif %}"></span>
+          <span>Bark提醒（iOS）</span>
+        </button>
+        <button type="button" class="browser-tab" data-tab="wxpusher" onclick="switchTab('wxpusher')">
+          <span id="dot-wxpusher" class="dot {% if cfg.wxpusher.enabled and cfg.wxpusher.spt %}on{% endif %}"></span>
+          <span>WxPusher提醒</span>
         </button>
         <button type="button" class="browser-tab" data-tab="serverchan" onclick="switchTab('serverchan')">
           <span id="dot-serverchan" class="dot {% if cfg.serverchan.enabled and cfg.serverchan.sendkey %}on{% endif %}"></span>
@@ -516,19 +513,9 @@ HTML_TEMPLATE = """<!doctype html>
           <span id="dot-pushplus" class="dot {% if cfg.pushplus.enabled and cfg.pushplus.token %}on{% endif %}"></span>
           <span>PushPlus提醒</span>
         </button>
-        <button type="button" class="browser-tab" data-tab="bark" onclick="switchTab('bark')">
-          <span id="dot-bark" class="dot {% if cfg.bark.enabled and cfg.bark.device_key %}on{% endif %}"></span>
-          <span>Bark提醒</span>
-        </button>
-        <button type="button" class="browser-tab" data-tab="feishu" onclick="switchTab('feishu')">
-          <span id="dot-feishu" class="dot {% if cfg.feishu.enabled and cfg.feishu.webhook_url %}on{% endif %}"></span>
-          <span>飞书 Webhook</span>
-        </button>
-        <button type="button" class="browser-tab" data-tab="dingtalk" onclick="switchTab('dingtalk')">
-          <span id="dot-dingtalk" class="dot {% if cfg.dingtalk.enabled and cfg.dingtalk.webhook_url %}on{% endif %}"></span>
-          <span>钉钉 Webhook</span>
-        </button>
       </div>
+
+      <div class="browser-window">
 
       <!-- Tab 1: QQ邮箱提醒 -->
       <div class="tab-pane active" id="pane-email">
@@ -589,16 +576,38 @@ HTML_TEMPLATE = """<!doctype html>
         </div>
       </div>
 
-      <!-- Tab 3: PushPlus提醒 -->
+      <!-- Tab 3: WxPusher提醒 -->
+      <div class="tab-pane" id="pane-wxpusher">
+        <div class="pane-top">
+          <label class="switch-label">
+            <input type="checkbox" name="wxpusher_enabled" {% if cfg.wxpusher.enabled %}checked{% endif %} />
+            <span>启用 WxPusher 极简推送（SPT）</span>
+          </label>
+          <span style="font-size:12px; color:var(--muted);">wxpusher.zjiecode.com · 免费免付费实名 · 安卓/iOS 通用</span>
+        </div>
+        <p class="hint">前往官网（wxpusher.zjiecode.com）或应用商店下载安装「WxPusher」App，登录后在「我的 → 获取 SPT」中复制以 <code>SPT_</code> 开头的个人令牌填入即可免费推送。</p>
+        <div class="form-grid">
+          <div class="field">
+            <label>WxPusher SPT 令牌</label>
+            <input type="password" name="wxpusher_spt" value="{{ cfg.wxpusher.spt }}" placeholder="SPT_..." />
+          </div>
+        </div>
+        <div class="pane-actions">
+          <button type="submit" class="btn">保存配置</button>
+          <button type="button" class="btn btn-sec" onclick="saveAndTest('wxpusher')">保存并测试 WxPusher</button>
+        </div>
+      </div>
+
+      <!-- Tab 4: PushPlus提醒 -->
       <div class="tab-pane" id="pane-pushplus">
         <div class="pane-top">
           <label class="switch-label">
             <input type="checkbox" name="pushplus_enabled" {% if cfg.pushplus.enabled %}checked{% endif %} />
             <span>启用 PushPlus（推送加）微信提醒</span>
           </label>
-          <span style="font-size:12px; color:var(--muted);">www.pushplus.plus · 免费额度充裕</span>
+          <span style="font-size:12px; color:var(--muted);">www.pushplus.plus · 需先付费实名认证</span>
         </div>
-        <p class="hint">微信扫码登录 pushplus.plus，在「一对一推送」页面复制你的 32 位用户 Token，消息将直接推送到微信服务号。</p>
+        <p class="hint">注意：PushPlus 要求先完成付费实名认证后才可调用发信接口（实名后基础推送免费）。完成实名后在「一对一推送」页复制 32 位 Token 填入。</p>
         <div class="form-grid">
           <div class="field">
             <label>PushPlus Token</label>
@@ -637,56 +646,35 @@ HTML_TEMPLATE = """<!doctype html>
         </div>
       </div>
 
-      <!-- Tab 5: 飞书 Webhook -->
-      <div class="tab-pane" id="pane-feishu">
-        <div class="pane-top">
-          <label class="switch-label">
-            <input type="checkbox" name="feishu_enabled" {% if cfg.feishu.enabled %}checked{% endif %} />
-            <span>启用 飞书群机器人 Webhook</span>
+      <!-- Global polling & desktop toast bar at bottom -->
+      <div class="global-settings-bar">
+        <div style="display:flex; flex-wrap:wrap; gap:18px; align-items:center;">
+          <strong style="font-size:14.5px;">全局巡检与桌面设置</strong>
+          <div class="gs-group">
+            <label for="pollInterval">自动巡检间隔(分钟)</label>
+            <input id="pollInterval" type="number" name="poll_interval_minutes" value="{{ cfg.poll_interval_minutes }}" min="5" />
+          </div>
+          <div class="gs-group">
+            <label for="thresholds">提前提醒节点(小时)</label>
+            <input id="thresholds" type="text" name="alert_thresholds_hours" value="{{ cfg.alert_thresholds_hours|join(', ') }}" placeholder="24, 6, 1" />
+          </div>
+          {% if toast_available %}
+          <label class="switch-label" style="font-weight:500; font-size:13px;">
+            <input type="checkbox" name="windows_toast_enabled" {% if cfg.windows_toast_enabled %}checked{% endif %} />
+            <span>Windows 右下角弹窗</span>
           </label>
-          <span style="font-size:12px; color:var(--muted);">免费无条数限制 · 支持签名校验</span>
+          {% else %}
+          <input type="hidden" name="windows_toast_enabled" value="{{ 'on' if cfg.windows_toast_enabled else '' }}" />
+          <span class="badge info" title="程序运行在 Linux 云服务器时无法向远程浏览器弹出 Windows 系统通知，请使用上方微信/邮箱/Bark 推送">☁️ 云端模式（桌面弹窗仅本机 Windows 生效）</span>
+          {% endif %}
         </div>
-        <p class="hint">在飞书新建个人单人群 →「设置 → 群机器人 → 添加自定义机器人」，复制 Webhook 地址；若开启了「签名校验」，将密钥填入右侧。</p>
-        <div class="form-grid">
-          <div class="field">
-            <label>飞书 Webhook 地址</label>
-            <input type="text" name="feishu_webhook_url" value="{{ cfg.feishu.webhook_url }}" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." />
-          </div>
-          <div class="field">
-            <label>签名校验密钥 Secret（可选）</label>
-            <input type="password" name="feishu_secret" value="{{ cfg.feishu.secret }}" placeholder="未开启签名校验可留空" />
-          </div>
-        </div>
-        <div class="pane-actions">
-          <button type="submit" class="btn">保存配置</button>
-          <button type="button" class="btn btn-sec" onclick="saveAndTest('feishu')">保存并测试飞书</button>
+        <div style="display:flex; gap:8px;">
+          {% if toast_available %}
+          <button type="button" class="btn btn-sec btn-sm" onclick="saveAndTest('toast')">测试桌面弹窗</button>
+          {% endif %}
+          <button type="submit" class="btn btn-sm">保存全局设置</button>
         </div>
       </div>
-
-      <!-- Tab 6: 钉钉 Webhook -->
-      <div class="tab-pane" id="pane-dingtalk">
-        <div class="pane-top">
-          <label class="switch-label">
-            <input type="checkbox" name="dingtalk_enabled" {% if cfg.dingtalk.enabled %}checked{% endif %} />
-            <span>启用 钉钉群机器人 Webhook</span>
-          </label>
-          <span style="font-size:12px; color:var(--muted);">免费无条数限制 · 支持 SEC 加签</span>
-        </div>
-        <p class="hint">在钉钉群「智能群助手 → 添加自定义机器人」，安全设置建议勾选「加签」并将 SEC 开头的密钥填入右侧。</p>
-        <div class="form-grid">
-          <div class="field">
-            <label>钉钉 Webhook 地址</label>
-            <input type="text" name="dingtalk_webhook_url" value="{{ cfg.dingtalk.webhook_url }}" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..." />
-          </div>
-          <div class="field">
-            <label>加签密钥 Secret（可选，SEC开头）</label>
-            <input type="password" name="dingtalk_secret" value="{{ cfg.dingtalk.secret }}" placeholder="SEC..." />
-          </div>
-        </div>
-        <div class="pane-actions">
-          <button type="submit" class="btn">保存配置</button>
-          <button type="button" class="btn btn-sec" onclick="saveAndTest('dingtalk')">保存并测试钉钉</button>
-        </div>
       </div>
     </div>
   </form>
@@ -856,10 +844,9 @@ HTML_TEMPLATE = """<!doctype html>
     const map = {
       email: fd.get('email_enabled') && fd.get('sender_email') && fd.get('auth_code'),
       serverchan: fd.get('serverchan_enabled') && fd.get('sendkey'),
+      wxpusher: fd.get('wxpusher_enabled') && fd.get('wxpusher_spt'),
       pushplus: fd.get('pushplus_enabled') && fd.get('pushplus_token'),
       bark: fd.get('bark_enabled') && fd.get('bark_device_key'),
-      feishu: fd.get('feishu_enabled') && fd.get('feishu_webhook_url'),
-      dingtalk: fd.get('dingtalk_enabled') && fd.get('dingtalk_webhook_url'),
     };
     Object.entries(map).forEach(([k, on]) => {
       const d = document.getElementById('dot-' + k);
@@ -962,20 +949,15 @@ def _apply_form_to_config(form, cfg) -> None:
     cfg.serverchan.enabled = form.get("serverchan_enabled") == "on"
     cfg.serverchan.sendkey = form.get("sendkey", "").strip()
 
+    cfg.wxpusher.enabled = form.get("wxpusher_enabled") == "on"
+    cfg.wxpusher.spt = form.get("wxpusher_spt", "").strip()
+
     cfg.pushplus.enabled = form.get("pushplus_enabled") == "on"
     cfg.pushplus.token = form.get("pushplus_token", "").strip()
 
     cfg.bark.enabled = form.get("bark_enabled") == "on"
     cfg.bark.server_url = (form.get("bark_server_url") or "https://api.day.app").strip()
     cfg.bark.device_key = form.get("bark_device_key", "").strip()
-
-    cfg.feishu.enabled = form.get("feishu_enabled") == "on"
-    cfg.feishu.webhook_url = form.get("feishu_webhook_url", "").strip()
-    cfg.feishu.secret = form.get("feishu_secret", "").strip()
-
-    cfg.dingtalk.enabled = form.get("dingtalk_enabled") == "on"
-    cfg.dingtalk.webhook_url = form.get("dingtalk_webhook_url", "").strip()
-    cfg.dingtalk.secret = form.get("dingtalk_secret", "").strip()
 
 
 def create_web_app(
@@ -1029,6 +1011,7 @@ def create_web_app(
             runtime=_runtime(),
             platform_names=PLATFORM_NAMES,
             type_names=TASK_TYPE_NAMES,
+            toast_available=is_windows_toast_available(),
         )
 
     @app.post("/check-now")
@@ -1114,10 +1097,9 @@ def create_web_app(
         temp_enable_map = {
             "email": cfg.email,
             "serverchan": cfg.serverchan,
+            "wxpusher": cfg.wxpusher,
             "pushplus": cfg.pushplus,
             "bark": cfg.bark,
-            "feishu": cfg.feishu,
-            "dingtalk": cfg.dingtalk,
         }
         if channel in temp_enable_map:
             temp_enable_map[channel].enabled = True

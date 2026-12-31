@@ -140,16 +140,32 @@ class XuexitongFetcher(BasePlatformFetcher):
         work_url = discovered_urls.get("workUrl") or XUEXI_WORK_URL
         exam_url = discovered_urls.get("examUrl") or XUEXI_EXAM_URL
 
-        page.goto(work_url, wait_until="domcontentloaded", timeout=30000)
+        work_resp = page.goto(work_url, wait_until="domcontentloaded", timeout=30000)
         page.wait_for_timeout(2000)
-        course_map, cpi_map = self._fetch_course_maps(page)
+        work_html = page.content()
+        work_status = work_resp.status if work_resp else 200
+        if "passport2" in page.url or "login" in page.url.lower():
+            raise LoginRequiredError("超星学习通作业页跳转到登录，请重新扫码/账号登录")
+        if work_status == 403 or "没有权限访问这个页面" in work_html or page.title().strip() == "403":
+            raise RuntimeError(
+                "超星学习通返回 403 拒绝访问（云服务器机房 IP 可能被风控拦截，建议使用本地 Windows 运行）"
+            )
 
-        if "Sorry, Page Not Found" not in page.content():
+        course_map, cpi_map = self._fetch_course_maps(page)
+        self.discovered_courses.update(course_map.values())
+
+        if "Sorry, Page Not Found" not in work_html:
             tasks.extend(self._scrape_current_page(page, work_url, "homework", now, course_map))
 
-        page.goto(exam_url, wait_until="domcontentloaded", timeout=30000)
+        exam_resp = page.goto(exam_url, wait_until="domcontentloaded", timeout=30000)
         page.wait_for_timeout(2000)
-        if "Sorry, Page Not Found" not in page.content():
+        exam_html = page.content()
+        exam_status = exam_resp.status if exam_resp else 200
+        if (
+            exam_status != 403
+            and "没有权限访问这个页面" not in exam_html
+            and "Sorry, Page Not Found" not in exam_html
+        ):
             tasks.extend(self._scrape_current_page(page, exam_url, "exam", now, course_map))
 
         # Upgrade mobile WebView URLs (which require App JSBridge) to PC web homework URLs
@@ -162,17 +178,26 @@ class XuexitongFetcher(BasePlatformFetcher):
 
     def _fetch_course_maps(self, page: Any) -> tuple[dict[str, str], dict[str, str]]:
         """Fetch courseId -> full course name and courseId -> cpi mappings from backclazzdata."""
+        data: dict[str, Any] | None = None
+        api_url = "https://mooc1-api.chaoxing.com/mycourse/backclazzdata?view=json&rss=1"
         try:
-            data = page.evaluate(
-                """async () => {
-                    const r = await fetch('https://mooc1-api.chaoxing.com/mycourse/backclazzdata?view=json&rss=1', {
-                        credentials: 'include'
-                    });
-                    return await r.json();
-                }"""
-            )
+            resp = page.context.request.get(api_url, timeout=15000)
+            if resp.ok:
+                data = resp.json()
         except Exception:  # noqa: BLE001
-            return {}, {}
+            data = None
+
+        if not isinstance(data, dict):
+            try:
+                data = page.evaluate(
+                    """async (url) => {
+                        const r = await fetch(url, { credentials: 'include' });
+                        return await r.json();
+                    }""",
+                    api_url,
+                )
+            except Exception:  # noqa: BLE001
+                return {}, {}
 
         name_map: dict[str, str] = {}
         cpi_map: dict[str, str] = {}

@@ -30,22 +30,24 @@ def _launch_persistent(
     common_args = [
         "--disable-blink-features=AutomationControlled",
     ]
+    launch_kwargs: dict[str, Any] = {
+        "user_data_dir": str(profile_dir),
+        "headless": headless,
+        "args": common_args,
+    }
+    if headless:
+        launch_kwargs["viewport"] = {"width": 1280, "height": 800}
+    else:
+        launch_kwargs["no_viewport"] = True
+
     try:
         return pw.chromium.launch_persistent_context(
-            user_data_dir=str(profile_dir),
             channel="msedge",
-            headless=headless,
-            args=common_args,
-            viewport={"width": 1280, "height": 800},
+            **launch_kwargs,
         )
     except Exception:  # noqa: BLE001
         logger.warning("msedge channel unavailable, falling back to bundled chromium")
-        return pw.chromium.launch_persistent_context(
-            user_data_dir=str(profile_dir),
-            headless=headless,
-            args=common_args,
-            viewport={"width": 1280, "height": 800},
-        )
+        return pw.chromium.launch_persistent_context(**launch_kwargs)
 
 
 def _normalize_platform_cookies(platform: str, cookies: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -129,6 +131,27 @@ def open_platform_context(platform: str, *, headless: bool = True) -> Iterator[B
             ctx.close()
 
 
+def _safe_save_cookies_only(ctx: BrowserContext, platform: str) -> None:
+    """Lightweight cookie-only snapshot during interactive login (zero DOM/UI interference)."""
+    state_file = _state_path(platform)
+    try:
+        new_cookies = ctx.cookies()
+        if platform == "mooc" and state_file.exists():
+            old_state = json.loads(state_file.read_text(encoding="utf-8"))
+            old_cookies = old_state.get("cookies") or []
+            new_has_sess = any(c.get("name") == "STUDY_SESS" for c in new_cookies)
+            old_has_sess = any(c.get("name") == "STUDY_SESS" for c in old_cookies)
+            if old_has_sess and not new_has_sess:
+                return
+            new_cookies = _normalize_platform_cookies(platform, new_cookies)
+        state_file.write_text(
+            json.dumps({"cookies": new_cookies, "origins": []}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def run_interactive_login(platform: str, login_url: str) -> None:
     """Open a visible browser window for QR/SSO login and snapshot session cookies."""
     profile_dir = PROFILES_DIR / platform
@@ -144,13 +167,13 @@ def run_interactive_login(platform: str, login_url: str) -> None:
         ticks = 0
         while len(ctx.pages) > 0:
             try:
-                ctx.pages[0].wait_for_timeout(400)
+                ctx.pages[0].wait_for_timeout(500)
                 ticks += 1
-                if ticks % 4 == 0:
-                    _safe_save_state(ctx, platform)
+                if ticks % 6 == 0:
+                    _safe_save_cookies_only(ctx, platform)
             except Exception:  # noqa: BLE001
                 break
-        _safe_save_state(ctx, platform)
+        _safe_save_cookies_only(ctx, platform)
         try:
             ctx.close()
         except Exception:  # noqa: BLE001

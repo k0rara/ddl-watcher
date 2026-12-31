@@ -1,14 +1,10 @@
-"""Notification channels (Windows Toast, Email, ServerChan, PushPlus, Bark, Feishu, DingTalk)."""
+"""Notification channels (Windows Toast, Email, ServerChan, WxPusher, PushPlus, Bark)."""
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
 import logging
+import re
 import smtplib
-import time
-import urllib.parse
 from datetime import datetime
 from email.header import Header
 from email.mime.text import MIMEText
@@ -45,10 +41,18 @@ TASK_TYPE_NAMES = {
 }
 
 
+def is_windows_toast_available() -> bool:
+    """Return True only when running directly on a Windows desktop with winotify installed."""
+    return Notification is not None and audio is not None
+
+
 def send_windows_toast(title: str, message: str, url: str = "") -> tuple[bool, str]:
     """Display a Windows 10/11 desktop toast notification."""
-    if Notification is None or audio is None:
-        return False, "当前非 Windows 桌面环境，跳过系统弹窗"
+    if not is_windows_toast_available():
+        return (
+            False,
+            "程序当前运行在 Linux / 云服务器环境（非本机 Windows），无法向远程浏览器弹出系统通知；请使用微信/邮箱/Bark 推送",
+        )
     try:
         toast = Notification(
             app_id="课程 DDL 提醒助手",
@@ -117,6 +121,48 @@ def send_serverchan(cfg: AppConfig, title: str, desp: str, url: str = "") -> tup
         return False, f"Server酱推送失败: {exc}"
 
 
+def send_wxpusher(cfg: AppConfig, title: str, content: str, url: str = "") -> tuple[bool, str]:
+    """Push a message via WxPusher Simple-Push (SPT)."""
+    wxp_cfg = cfg.wxpusher
+    if not wxp_cfg.enabled:
+        return False, "WxPusher 未启用"
+    spt = wxp_cfg.spt.strip()
+    if not spt:
+        return False, "WxPusher SPT 令牌未配置"
+
+    md_body = f"### {title}\n\n" + content.replace("\n", "\n\n")
+    if url:
+        md_body += f"\n\n[点击直达任务页面]({url})"
+
+    payload: dict[str, object] = {
+        "content": md_body,
+        "summary": title[:100],
+        "contentType": 3,
+        "spt": spt,
+    }
+    if url:
+        payload["url"] = url
+
+    try:
+        resp = requests.post(
+            "https://wxpusher.zjiecode.com/api/send/message/simple-push",
+            json=payload,
+            timeout=15,
+        )
+        data = resp.json()
+        if resp.ok and data.get("code") == 1000:
+            items = data.get("data")
+            if isinstance(items, list) and items and any(
+                isinstance(item, dict) and item.get("code") != 1000 for item in items
+            ):
+                return False, f"WxPusher 推送异常: {items}"
+            return True, "WxPusher 推送成功"
+        return False, f"WxPusher 返回异常: {data.get('msg') or data}"
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Failed to send WxPusher notification")
+        return False, f"WxPusher 推送失败: {exc}"
+
+
 def send_pushplus(cfg: AppConfig, title: str, content: str, url: str = "") -> tuple[bool, str]:
     """Push a message via PushPlus (pushplus.plus/send)."""
     pp_cfg = cfg.pushplus
@@ -150,11 +196,12 @@ def send_pushplus(cfg: AppConfig, title: str, content: str, url: str = "") -> tu
 
 
 def _resolve_bark_endpoint(server_url: str, device_key: str) -> tuple[str, str]:
-    """Support either bare device_key or full Bark URL pasted into device_key."""
+    """Support bare device_key, full Bark URL, or pasted curl command containing a Bark URL."""
     raw_key = device_key.strip()
     base = (server_url.strip() or "https://api.day.app").rstrip("/")
-    if raw_key.startswith(("http://", "https://")):
-        parsed = urlparse(raw_key)
+    m_url = re.search(r"https?://[^\s'\"]+", raw_key)
+    if m_url:
+        parsed = urlparse(m_url.group(0))
         base = f"{parsed.scheme}://{parsed.netloc}"
         segments = [seg for seg in parsed.path.split("/") if seg]
         raw_key = segments[0] if segments else ""
@@ -190,94 +237,6 @@ def send_bark(cfg: AppConfig, title: str, body: str, url: str = "") -> tuple[boo
         return False, f"Bark 推送失败: {exc}"
 
 
-def _gen_feishu_sign(timestamp: int, secret: str) -> str:
-    """Generate Feishu custom bot HMAC-SHA256 signature (key=timestamp+\\n+secret, msg='')."""
-    string_to_sign = f"{timestamp}\n{secret}"
-    hmac_code = hmac.new(
-        key=string_to_sign.encode("utf-8"),
-        msg=b"",
-        digestmod=hashlib.sha256,
-    ).digest()
-    return base64.b64encode(hmac_code).decode("utf-8")
-
-
-def send_feishu(cfg: AppConfig, title: str, body: str, url: str = "") -> tuple[bool, str]:
-    """Push a message via Feishu custom bot webhook."""
-    fs_cfg = cfg.feishu
-    if not fs_cfg.enabled:
-        return False, "飞书 Webhook 未启用"
-    if not fs_cfg.webhook_url:
-        return False, "飞书 Webhook 地址未配置"
-
-    text = f"{title}\n{body}" + (f"\n直达链接：{url}" if url else "")
-    payload: dict[str, object] = {
-        "msg_type": "text",
-        "content": {"text": text},
-    }
-    if fs_cfg.secret.strip():
-        ts = int(time.time())
-        payload["timestamp"] = str(ts)
-        payload["sign"] = _gen_feishu_sign(ts, fs_cfg.secret.strip())
-
-    try:
-        resp = requests.post(fs_cfg.webhook_url.strip(), json=payload, timeout=15)
-        data = resp.json()
-        if resp.ok and data.get("code", data.get("StatusCode")) == 0:
-            return True, "飞书 Webhook 推送成功"
-        return False, f"飞书返回异常: {data.get('msg') or data}"
-    except Exception as exc:  # noqa: BLE001
-        logger.exception("Failed to send Feishu webhook")
-        return False, f"飞书推送失败: {exc}"
-
-
-def _build_dingtalk_signed_url(webhook_url: str, secret: str) -> str:
-    """Append millisecond timestamp and URL-encoded HMAC-SHA256 sign for DingTalk bot."""
-    base_url = webhook_url.strip()
-    sec = secret.strip()
-    if not sec:
-        return base_url
-    timestamp = str(round(time.time() * 1000))
-    string_to_sign = f"{timestamp}\n{sec}"
-    hmac_code = hmac.new(
-        sec.encode("utf-8"),
-        string_to_sign.encode("utf-8"),
-        digestmod=hashlib.sha256,
-    ).digest()
-    sign = urllib.parse.quote_plus(base64.b64encode(hmac_code).decode("utf-8"))
-    sep = "&" if "?" in base_url else "?"
-    return f"{base_url}{sep}timestamp={timestamp}&sign={sign}"
-
-
-def send_dingtalk(cfg: AppConfig, title: str, body: str, url: str = "") -> tuple[bool, str]:
-    """Push a message via DingTalk custom bot webhook."""
-    dt_cfg = cfg.dingtalk
-    if not dt_cfg.enabled:
-        return False, "钉钉 Webhook 未启用"
-    if not dt_cfg.webhook_url:
-        return False, "钉钉 Webhook 地址未配置"
-
-    target_url = _build_dingtalk_signed_url(dt_cfg.webhook_url, dt_cfg.secret)
-    md_lines = "\n\n".join(body.splitlines())
-    md_text = f"### {title}\n\n{md_lines}" + (f"\n\n[点击直达任务页面]({url})" if url else "")
-    payload = {
-        "msgtype": "markdown",
-        "markdown": {
-            "title": title,
-            "text": md_text,
-        },
-    }
-
-    try:
-        resp = requests.post(target_url, json=payload, timeout=15)
-        data = resp.json()
-        if resp.ok and data.get("errcode") == 0:
-            return True, "钉钉 Webhook 推送成功"
-        return False, f"钉钉返回异常: {data.get('errmsg') or data}"
-    except Exception as exc:  # noqa: BLE001
-        logger.exception("Failed to send DingTalk webhook")
-        return False, f"钉钉推送失败: {exc}"
-
-
 def test_single_channel(cfg: AppConfig, channel: str) -> tuple[bool, str]:
     """Send a test message through a single specified notification channel."""
     title = "课程 DDL 提醒助手 - 通道测试"
@@ -288,10 +247,9 @@ def test_single_channel(cfg: AppConfig, channel: str) -> tuple[bool, str]:
         "toast": lambda: send_windows_toast(title, body, url=test_url),
         "email": lambda: send_email(cfg, title, body, url=test_url),
         "serverchan": lambda: send_serverchan(cfg, title, body, url=test_url),
+        "wxpusher": lambda: send_wxpusher(cfg, title, body, url=test_url),
         "pushplus": lambda: send_pushplus(cfg, title, body, url=test_url),
         "bark": lambda: send_bark(cfg, title, body, url=test_url),
-        "feishu": lambda: send_feishu(cfg, title, body, url=test_url),
-        "dingtalk": lambda: send_dingtalk(cfg, title, body, url=test_url),
     }
     fn = dispatchers.get(channel)
     if not fn:
@@ -303,7 +261,7 @@ def notify_all_channels(cfg: AppConfig, title: str, body: str, url: str = "") ->
     """Send notification to all enabled and configured channels."""
     results: list[tuple[str, bool, str]] = []
 
-    if cfg.windows_toast_enabled:
+    if cfg.windows_toast_enabled and is_windows_toast_available():
         ok, msg = send_windows_toast(title, body, url=url)
         results.append(("toast", ok, msg))
 
@@ -315,6 +273,10 @@ def notify_all_channels(cfg: AppConfig, title: str, body: str, url: str = "") ->
         ok, msg = send_serverchan(cfg, title, body, url=url)
         results.append(("serverchan", ok, msg))
 
+    if cfg.wxpusher.enabled and cfg.wxpusher.spt:
+        ok, msg = send_wxpusher(cfg, title, body, url=url)
+        results.append(("wxpusher", ok, msg))
+
     if cfg.pushplus.enabled and cfg.pushplus.token:
         ok, msg = send_pushplus(cfg, title, body, url=url)
         results.append(("pushplus", ok, msg))
@@ -322,14 +284,6 @@ def notify_all_channels(cfg: AppConfig, title: str, body: str, url: str = "") ->
     if cfg.bark.enabled and cfg.bark.device_key:
         ok, msg = send_bark(cfg, title, body, url=url)
         results.append(("bark", ok, msg))
-
-    if cfg.feishu.enabled and cfg.feishu.webhook_url:
-        ok, msg = send_feishu(cfg, title, body, url=url)
-        results.append(("feishu", ok, msg))
-
-    if cfg.dingtalk.enabled and cfg.dingtalk.webhook_url:
-        ok, msg = send_dingtalk(cfg, title, body, url=url)
-        results.append(("dingtalk", ok, msg))
 
     return results
 
