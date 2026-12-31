@@ -1,0 +1,16 @@
+services:
+  ddl-watcher:
+    build: .
+    container_name: ddl-watcher
+    restart: unless-stopped
+    ports:
+      - "${DDL_HOST_PORT:-18765}:18765"
+    environment:
+      - TZ=Asia/Shanghai
+      - DDL_WEB_HOST=0.0.0.0
+      - DDL_WEB_PORT=18765
+      - DDL_HEADLESS=1
+      # 公网服务器部署强烈建议设置操作台访问密码（用户名任意，如 admin）
+      - DDL_ACCESS_PASSWORD=${DDL_ACCESS_PASSWORD:-}
+    volumes:
+      - ./data:/app/data
