@@ -21,13 +21,7 @@
 
 - Windows 10/11 原生桌面右下角通知弹窗
 - QQ 邮箱 / 自定义 SMTP 邮件提醒
-<img src="https://github.com/user-attachments/assets/3d1e9e14-25e6-40a9-8af8-86b71ff2a2d2" width="600" alt="QQ邮箱/自定义SMTP邮件提醒">
-
-
 - Server酱（微信推送）
-<img src="https://github.com/user-attachments/assets/ae3ef3e3-3035-4ff7-9134-42a01b81338b" width="400" alt="Server酱微信推送">
-
-
 - Bark（iOS 首选，原生推送，开源免费无条数限制）
 - WxPusher 极简推送（App 推送，免费免付费实名，安卓/iOS 通用）
 - Server酱（微信推送，免费版每日 5 条）
